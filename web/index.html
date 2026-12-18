@@ -1,40 +1,112 @@
 <!doctype html>
-<html lang="en-CA" data-theme="forest">
+<html lang="en-CA" data-theme="cobalt">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="{{DESCRIPTION}}">
-  <title>{{TITLE}} · CoolCode</title>
+  <title>Build a Canadian Weather Display for Raspberry Pi or ESP32 · CoolCode</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.mjs"></script>
   {{VISIT_COUNTER}}
 </head>
 <body data-tool-id="{{TOOL_ID}}">
-  <a class="skip" href="#main">Skip to content</a>
-  <header><a href="https://coolcode.ca/">← CoolCode.ca</a><a href="{{SOURCE_URL}}">Source &amp; instructions ↗</a></header>
-  <main id="main">
-    <h1>{{TITLE}}</h1>
-    <p class="intro">{{DESCRIPTION}}</p>
-    {{COMMITMENTS}}
-    <section aria-labelledby="example-title">
-      <h2 id="example-title">Remove duplicate lines</h2>
-      <p>Edit the city names or paste your own list, one item per line. The first copy of each line keeps its place.</p>
-      <p id="status" role="status" aria-live="polite">3 unique lines. 1 duplicate removed.</p>
-      <div class="panels">
-        <div><label for="input">Original lines</label><textarea id="input" rows="5" maxlength="100000" spellcheck="false" placeholder="Paste one item per line">Halifax
-Langley
-Halifax
-Vancouver</textarea></div>
-        <div><label for="output">Cleaned lines</label><textarea id="output" rows="5" readonly spellcheck="false">Halifax
-Langley
-Vancouver</textarea></div>
+<a class="skip" href="#main">Skip to content</a>
+<header><a href="https://coolcode.ca/">← CoolCode.ca</a><nav><a href="#setup">Wiring &amp; setup</a><a href="{{SOURCE_URL}}">GitHub ↗</a></nav></header>
+<main id="main">
+<div class="mast">
+  <h1>{{TITLE}}<span>.</span></h1>
+  <div><p class="intro">{{DESCRIPTION}}</p>{{COMMITMENTS}}</div>
+</div>
+<noscript>Enable JavaScript for the display builder. You can still read the wiring guide below.</noscript>
+<div class="bench">
+  <section class="controls" aria-label="Build your display">
+    <h2><span>01</span> Choose a station</h2>
+    <label for="search">Find a place, station code or MSC ID</label>
+    <input id="search" type="search" placeholder="Try Halifax, CWHC or 8204708" autocomplete="off">
+    <div class="row"><label for="station">Station</label><small id="count"></small></div>
+    <select id="station" disabled><option>Loading directory…</option></select>
+    <div id="examples" aria-label="Saved examples"></div>
+    <div class="actionline"><button id="refresh" disabled>Check latest</button><small>Requests this station ID from ECCC. No key needed.</small></div>
+    <p id="feedback" role="status">Loading example…</p>
+    <h2><span>02</span> Set up the display</h2>
+    <div class="fields">
+      <div><label for="label">Screen label</label><input id="label" type="text" maxlength="13" spellcheck="false" autocomplete="off"></div>
+      <div><label for="hero">Large reading</label><select id="hero"><option value="temp">Temperature</option><option value="rh">Humidity</option></select></div>
+      <div><label for="unit">Temperature</label><select id="unit"><option value="C">Celsius (°C)</option><option value="F">Fahrenheit (°F)</option></select></div>
+      <div><label for="poll">Board refresh</label><select id="poll"></select></div>
+    </div>
+    <small>Labels use up to 13 plain letters, digits and spaces. Times are UTC.</small>
+  </section>
+  <div class="output">
+    <section class="screen" aria-label="OLED preview">
+      <div class="row cap"><span>128 × 64 / SSD1306</span><span id="kind">Example</span></div>
+      <div class="pcb" aria-hidden="true">
+        <i></i><i></i><i></i><i></i>
+        <div class="pins"><b>GND</b><b>VCC</b><b>SCL</b><b>SDA</b></div>
+        <div class="glass"><canvas width="128" height="64" id="oled"></canvas></div>
+        <div class="silk">STATION KIT &nbsp; / &nbsp; I²C</div>
       </div>
-      <div class="actions"><button id="sample" type="button">Restore example</button><button id="clear" type="button">Clear</button><button id="copy" type="button" hidden>Copy result</button></div>
-      <noscript><p>This tool needs JavaScript to process your text. The source is available above.</p></noscript>
+      <p id="readout" aria-live="polite"></p>
+      <div class="row statusline"><a id="record" href="https://api.weather.gc.ca/collections/swob-realtime">Source report ↗</a><label class="check"><input type="checkbox" id="age"> Simulate stale data</label></div>
+      <small id="credit"></small>
     </section>
-    <!-- common-use-links -->
-    <aside aria-label="Privacy"><strong>Stays on your device.</strong> The browser processes your text in this tab. Reloading clears it.</aside>
-  </main>
-  <footer>Part of <a href="https://coolcode.ca/">the CoolCode collection</a>. {{ISSUE_LINK}}</footer>
-</body>
-</html>
+    <section class="download">
+      <h2><span>03</span> Get your code</h2>
+      <div class="boardfields">
+        <div><label for="board">Board</label><select id="board"><option value="pi">Raspberry Pi · Python</option><option value="esp">ESP32 · Arduino</option></select></div>
+        <div><label for="address">I²C address</label><select id="address"><option>0x3C</option><option>0x3D</option></select></div>
+      </div>
+      <button id="download" disabled>Download code</button>
+      <small id="recipe"></small>
+      <details><summary>Inspect generated code</summary><pre tabindex="0" id="code"></pre></details>
+    </section>
+  </div>
+</div>
+<section id="setup">
+  <h2>From preview to pixels</h2>
+  <p>Use a four-pin, 3.3 V compatible SSD1306 I²C display with onboard reset. Power down before wiring. Check the labels on your module, since the pin order varies. The preview shows an enlarged monochrome pixel pattern.</p>
+  <div class="setupgrid">
+    <div>
+      <table>
+        <caption>Connections for a 128 × 64 OLED</caption>
+        <thead><tr><th>OLED</th><th>Pi 40-pin</th><th>Generic ESP32</th></tr></thead>
+        <tbody>
+          <tr><th>GND</th><td>Pin 6 · GND</td><td>GND</td></tr>
+          <tr><th>VCC</th><td>Pin 1 · 3.3 V</td><td>3V3</td></tr>
+          <tr><th>SCL</th><td>Pin 5 · GPIO 3</td><td>GPIO 22</td></tr>
+          <tr><th>SDA</th><td>Pin 3 · GPIO 2</td><td>GPIO 21</td></tr>
+        </tbody>
+      </table>
+      <p>Verify the address printed on your board or scan the bus. Follow the <a href="https://learn.adafruit.com/monochrome-oled-breakouts/python-wiring">OLED guide</a> and <a href="https://docs.espressif.com/projects/arduino-esp32/en/latest/api/i2c.html">ESP32 I²C reference</a>.</p>
+    </div>
+    <div>
+      <details id="piSteps" open><summary>Raspberry Pi OS setup</summary>
+        <p>Run <code>python3 station.py --demo --console</code> on any computer with Python 3.10+ to try a synthetic reading offline. Try <code>--once --console</code> for one live reading.</p>
+        <p>On the Pi, enable I²C in <code>sudo raspi-config</code>, reboot if prompted and run these in the download folder.</p>
+        <pre tabindex="0">python3 -m venv --system-site-packages .venv
+. .venv/bin/activate
+python -m pip install adafruit-blinka adafruit-circuitpython-ssd1306
+python station.py --demo
+python station.py</pre>
+        <p>Keep the program running to check at the chosen interval. Stop with Ctrl+C.</p>
+      </details>
+      <details id="espSteps"><summary>ESP32 Dev Module setup</summary>
+        <p>Open <code>station.ino</code> in Arduino IDE. Allow it to create the sketch folder. Install Espressif’s ESP32 Arduino core 3.x, ArduinoJson 7, Adafruit SSD1306, GFX and BusIO. Select ESP32 Dev Module and the correct port.</p>
+        <p>Upload once with <code>DEMO</code> enabled for synthetic data. For live readings, fill in your Wi-Fi details privately in the downloaded file, switch <code>DEMO</code> to <code>false</code> and upload again. Keep this copy private. The board uses pool.ntp.org and time.google.com for UTC and verified HTTPS for GeoMet. Read provider credits on the serial monitor at 115200 baud.</p>
+      </details>
+    </div>
+  </div>
+</section>
+<section id="source">
+  <h2>Reading the screen</h2>
+  <p>OBS marks a recent report. STALE appears after <span id="limit">120</span> minutes. ERROR means the last check failed. The board retains the last good timestamp and values until a usable report arrives. CLOCK warns about time differences. Missing humidity appears as two dashes. A faster board refresh cannot make a station report more often.</p>
+  <p>DEMO on downloaded boards always shows 12.5 °C and 64% at 12:00 UTC on January 1, 2026. Saved examples in the browser are separate dated observations. For a station outside the list, enter its seven-character MSC ID and check the returned station name. Directory entries can lack a recent report. This hobby display is unsuitable for safety decisions.</p>
+  <p id="edition"></p>
+  <p>Contains information licenced under the <a href="https://eccc-msc.github.io/open-data/licence/readme_en/">Data Server End-use Licence of Environment and Climate Change Canada</a>. <a href="./config.json">Saved reports</a> · <a href="https://api.weather.gc.ca/collections/swob-stations/items?f=json&amp;limit=10000">Station directory</a> · <a href="https://api.weather.gc.ca/collections/swob-realtime">GeoMet surface observations</a></p>
+  <p>Search terms and screen labels stay in this tab. Checking a report or opening its source sends the station identifier to ECCC. Downloaded programs retrieve reports directly. No credentials are collected by Station Kit.</p>
+  <p>Check your Pi’s timing with <a href="https://coolcode.ca/clockdrift/">Clock Drift</a> or explore the longer record in <a href="https://coolcode.ca/weatherarchive/">Weather Archive</a>.</p>
+</section>
+<!-- common-use-links -->
+</main><footer>By Jeffrey Dyer · <a href="https://coolcode.ca/">CoolCode.ca</a> · {{ISSUE_LINK}}</footer>
+</body></html>

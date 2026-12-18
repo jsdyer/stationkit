@@ -1,0 +1,143 @@
+// Station Kit • https://coolcode.ca/stationkit/
+// Generic ESP32 Dev Module. SSD1306 128x64 I2C, SDA 21 / SCL 22.
+// Install Adafruit SSD1306, Adafruit GFX, Adafruit BusIO and ArduinoJson 7.
+// Contains information licenced under the Data Server End-use Licence of Environment and Climate Change Canada.
+// https://eccc-msc.github.io/open-data/licence/readme_en/
+#include <Arduino.h>
+#include <Wire.h>
+#include <WiFi.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+#include <ArduinoJson.h>
+#include <esp_http_client.h>
+#include <esp_crt_bundle.h>
+#include <time.h>
+#include <math.h>
+
+const bool DEMO = true;  // Change to false after testing, then set Wi-Fi below privately.
+const char* SSID = "";
+const char* PASSWORD = "";
+const char* LABEL = "@@LABEL@@";
+const char* STATION = "@@ID@@";
+const char* URL = "@@URL@@";
+const char UNIT = '@@UNIT@@';
+const bool HUMIDITY_FIRST = strcmp("@@HERO@@", "rh")==0;
+const unsigned long POLL_MS = @@INTERVAL@@UL * 1000UL;
+const unsigned long STALE = @@STALE@@UL;
+Adafruit_SSD1306 oled(128, 64, &Wire, -1);
+const uint8_t glyphs[][7] = {
+@@FONT@@
+};
+time_t measured = 0;
+double degrees = 0;
+int humidity = -1;
+char payload[8192];
+size_t used = 0;
+bool overflowed = false;
+bool hadError = false;
+unsigned long lastTry, lastPaint;
+bool firstTry = true;
+
+void printAt(const String &s, int y, int k, int x) {
+  if (x < 0) x=(128-(int(s.length())*6-1)*k)/2;
+  for (size_t i=0; i<s.length(); ++i, x+=6*k) {
+    if (s[i]<32 || s[i]>90) continue;
+    for (int r=0; r<7; ++r) for (int c=0; c<5; ++c)
+      if (glyphs[s[i]-32][r] & (16 >> c)) oled.fillRect(x+c*k, y+r*k, k, k, SSD1306_WHITE);
+  }
+}
+void showReading(const String &status) {
+  String t = String(UNIT=='F' ? degrees*1.8+32 : degrees, 1) + UNIT;
+  String rh = (humidity<0 ? String("--") : String(humidity)) + "%";
+  String big = HUMIDITY_FIRST ? rh : t;
+  String sub = HUMIDITY_FIRST ? String("TEMP ")+t : String("HUMIDITY ")+rh;
+  char stamp[22] = "CHECK CONNECTION";
+  if (measured) strftime(stamp, sizeof stamp, "%Y-%m-%d %H:%MZ", gmtime(&measured));
+  else { big="--"; sub="NO REPORT"; }
+  oled.clearDisplay();
+  printAt(LABEL, 1, 1, 2);
+  printAt(status, 1, 1, 127-6*int(status.length()));
+  oled.drawFastHLine(1, 10, 126, SSD1306_WHITE);
+  oled.drawFastHLine(1, 52, 126, SSD1306_WHITE);
+  int k = big.length()>5 ? 3 : 4;
+  printAt(big, k==3 ? 16 : 13, k, -1);
+  printAt(sub, 43, 1, -1);
+  printAt(stamp, 55, 1, -1);
+  oled.display();
+}
+esp_err_t receiveData(esp_http_client_event_t *evt) {
+  if (evt->event_id==HTTP_EVENT_ON_DATA && evt->data_len>0) {
+    if (used+evt->data_len >= sizeof(payload)) { overflowed=true; return ESP_FAIL; }
+    memcpy(payload+used,evt->data,evt->data_len);
+    used+=evt->data_len;
+  }
+  return ESP_OK;
+}
+bool updateReading() {
+  if (WiFi.status()!=WL_CONNECTED) { WiFi.reconnect(); return false; }
+  if (time(nullptr)<1704067200) return false;
+  used=0; overflowed=false;
+  esp_http_client_config_t cfg = {};
+  cfg.url=URL;
+  cfg.timeout_ms=15000;
+  cfg.crt_bundle_attach=esp_crt_bundle_attach;
+  cfg.disable_auto_redirect=true;
+  cfg.event_handler=receiveData;
+  esp_http_client_handle_t client=esp_http_client_init(&cfg);
+  if (!client) return false;
+  bool ok=esp_http_client_perform(client)==ESP_OK && esp_http_client_get_status_code(client)==200;
+  esp_http_client_cleanup(client);
+  if (!ok || overflowed) return false;
+  JsonDocument doc;
+  if (deserializeJson(doc,payload,used)) return false;
+  JsonObject p=doc["features"][0]["properties"].as<JsonObject>();
+  if (strcmp(p["msc_id-value"]|"",STATION)!=0 || strcmp(p["air_temp-uom"]|"","°C")!=0 ||
+      !p["air_temp"].is<double>()) return false;
+  double c=p["air_temp"].as<double>();
+  if (!isfinite(c) || c < -100 || c > 70) return false;
+  const char* raw=p["date_tm-value"]|"";
+  struct tm when={};
+  if (!strptime(raw,"%Y-%m-%dT%H:%M:%S",&when) || raw[strlen(raw)-1]!='Z') return false;
+  time_t candidate=mktime(&when);  // UTC0 set in setup
+  if (candidate<=0 || candidate>time(nullptr)+300) return false;
+  double h=p["rel_hum"].is<double>() ? p["rel_hum"].as<double>() : -1;
+  humidity=(h>=0 && h<=100 && strcmp(p["rel_hum-uom"]|"","%")==0) ? int(round(h)) : -1;
+  measured=candidate; degrees=c;
+  Serial.println(p["data_pvdr-value"]|"ECCC GeoMet");
+  Serial.println(p["data_attrib_not-value"]|"");
+  return true;
+}
+void setup() {
+  Serial.begin(115200);
+  Wire.begin(21,22);
+  if (!oled.begin(SSD1306_SWITCHCAPVCC, @@ADDRESS@@, true, false)) {
+    Serial.println("Check OLED and I2C address");
+    while(true) delay(1000);
+  }
+  if (DEMO) {
+    degrees=12.5; humidity=64; measured=1767268800; showReading("DEMO"); return;
+  }
+  showReading("WAIT");
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(SSID,PASSWORD);
+  configTzTime("UTC0","pool.ntp.org","time.google.com");
+}
+void loop() {
+  if (DEMO) {delay(500);return;}
+  unsigned long now=millis();
+  if (firstTry && now<30000 && (WiFi.status()!=WL_CONNECTED || time(nullptr)<1704067200)) {delay(200);return;}
+  bool due=firstTry || now-lastTry>=POLL_MS;
+  if (due) {
+    firstTry=false; lastTry=now;
+    hadError=!updateReading();
+  }
+  if (due || now-lastPaint>=30000) {
+    lastPaint=now;
+    time_t current=time(nullptr);
+    const char* status=hadError ? "ERROR" : "OBS";
+    if (measured && measured>current+300) status="CLOCK";
+    else if (measured && difftime(current,measured)>=STALE) status="STALE";
+    showReading(status);
+  }
+  delay(250);
+}

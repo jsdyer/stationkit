@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Station Kit • https://coolcode.ca/stationkit/
+python3 station.py --demo --console     # no hardware or network
+python3 station.py --once --console     # one live check
+python3 station.py                      # update an SSD1306 over I2C
+Enable I2C and install adafruit-blinka and adafruit-circuitpython-ssd1306.
+Contains information licenced under the Data Server End-use Licence of Environment and Climate Change Canada.
+https://eccc-msc.github.io/open-data/licence/readme_en/
+"""
+import argparse
+from datetime import datetime, timezone
+import json
+import math
+import time
+from urllib.request import Request, urlopen
+
+STATION = "@@ID@@"
+NAME = "@@LABEL@@"
+URL = "@@URL@@"
+UNIT = "@@UNIT@@"
+HERO = "@@HERO@@"
+ADDRESS = @@ADDRESS@@
+POLL, STALE = @@INTERVAL@@, @@STALE@@
+FONT = @@FONT@@
+
+
+def numeric(x, lo, hi):
+    return type(x) in (int, float) and lo <= x <= hi
+
+
+def reading(properties):
+    p = properties
+    if p['msc_id-value'] != STATION:
+        raise ValueError('Station mismatch')
+    temp = p.get('air_temp')
+    if p.get('air_temp-uom') != '°C' or not numeric(temp, -100, 70):
+        raise ValueError('Missing or invalid air temperature')
+    humid = p.get('rel_hum')
+    if p.get('rel_hum-uom') != '%' or not numeric(humid, 0, 100):
+        humid = None
+    stamp = p['date_tm-value']
+    if not stamp.endswith('Z'):
+        raise ValueError('Expected a UTC observation')
+    observed = datetime.fromisoformat(stamp[:-1] + '+00:00')
+    if observed.timestamp() > time.time() + 300:
+        raise ValueError('Check device and observation times')
+    print('ECCC GeoMet', p.get('data_pvdr-value', ''), p.get('data_attrib_not-value', ''))
+    return temp, humid, observed
+
+
+def fetch():
+    with urlopen(Request(URL, headers={'User-Agent':'StationKit/1.0 (coolcode.ca/stationkit)'}), timeout=20) as stream:
+        return reading(json.loads(stream.read(65536))['features'][0]['properties'])
+
+
+def show(oled, result, status):
+    if result:
+        temp, humid, observed = result
+        if UNIT == 'F':
+            temp = temp * 1.8 + 32
+        tt = f'{temp:.1f}' + UNIT
+        rh = ('--' if humid is None else str(math.floor(humid+.5))) + '%'
+        primary, sub = (rh, 'TEMP '+tt) if HERO=='rh' else (tt, 'HUMIDITY '+rh)
+        stamp = observed.strftime('%Y-%m-%d %H:%MZ')
+    else:
+        primary, sub, stamp = '--', 'NO REPORT', 'CHECK CONNECTION'
+    print(NAME, status, primary, sub, stamp)
+    if oled is None:
+        return
+    def text(s, y, k=1, x=None):
+        if x is None:
+            x = (128-(6*len(s)-1)*k)//2
+        for ch in s:
+            for row, bits in enumerate(FONT[ch]):
+                for col in range(5):
+                    if bits & (16 >> col):
+                        oled.fill_rect(x+col*k, y+row*k, k, k, 1)
+            x += 6*k
+    oled.fill(0)
+    text(NAME, 1, x=2)
+    text(status, 1, x=127-len(status)*6)
+    for line in (10, 52):
+        oled.fill_rect(1, line, 126, 1, 1)
+    k = 3 if len(primary)>5 else 4
+    text(primary, 16 if k==3 else 13, k)
+    text(sub, 43)
+    text(stamp, 55)
+    oled.show()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--demo', action='store_true', help='show a synthetic reading offline and exit')
+    parser.add_argument('--console', action='store_true', help='skip the hardware imports and print to console')
+    parser.add_argument('--once', action='store_true')
+    args = parser.parse_args()
+    oled = None
+    if not args.console:
+        import board
+        import adafruit_ssd1306
+        oled = adafruit_ssd1306.SSD1306_I2C(128, 64, board.I2C(), addr=ADDRESS)
+    if args.demo:
+        show(oled, (12.5, 64, datetime(2026, 1, 1, 12, tzinfo=timezone.utc)), 'DEMO')
+        return
+    result, due = None, 0
+    while True:
+        if time.monotonic() >= due:
+            try:
+                result = fetch()
+                status = 'OBS'
+            except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as err:
+                print('No update:', err)
+                status = 'ERROR'
+            due = time.monotonic() + POLL
+        if result:
+            age = time.time()-result[2].timestamp()
+            if age >= STALE:
+                status = 'STALE'
+            elif age < -300:
+                status = 'CLOCK'
+        show(oled, result, status)
+        if args.once:
+            if status == 'ERROR':
+                raise SystemExit(1)
+            return
+        time.sleep(min(30, max(.1, due-time.monotonic())))
+
+
+if __name__ == '__main__':
+    main()

@@ -1,16 +1,11 @@
-"""Exercise the built starter at a project subpath in Chromium."""
+"""Exercise the built project at a project subpath, offline."""
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-import shutil
-import tempfile
-import sys
-import threading
+import os, shutil, tempfile, threading, json, subprocess, sys
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-from build import build
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
@@ -22,72 +17,76 @@ def main():
     screenshots = ROOT / "browser-checks"
     screenshots.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as temporary:
-        shutil.copytree(ROOT / "dist", Path(temporary) / "example-tool")
-        example = Path(temporary) / "preset-fixture"
-        example.mkdir()
-        shutil.copytree(ROOT / "web", example / "web")
-        shutil.copytree(ROOT / "examples/common-pages", example / "common-pages")
-        for name in ("tool.json", "README.md"):
-            shutil.copyfile(ROOT / name, example / name)
-        build(example)
+        shutil.copytree(ROOT / "dist", Path(temporary) / "stationkit")
         server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=temporary))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             with sync_playwright() as p:
-                browser = p.chromium.launch()
-                page = browser.new_page(viewport={"width": 1280, "height": 1000})
-                errors = []
+                browser = p.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
+                page = browser.new_page(viewport={"width":1280, "height":1000})
+                errors, queries = [], []
                 page.on("pageerror", lambda error: errors.append(str(error)))
-                page.goto(f"http://127.0.0.1:{server.server_port}/example-tool/")
-                assert page.locator("#input").input_value() == "Halifax\nLangley\nHalifax\nVancouver"
-                assert page.locator("#output").input_value() == "Halifax\nLangley\nVancouver"
-                assert "1 duplicate removed" in page.locator("#status").inner_text()
-                page.locator("#input").fill('<img src=x onerror="alert(1)">\n<img src=x onerror="alert(1)">')
-                assert page.locator("#output").input_value() == '<img src=x onerror="alert(1)">'
-                assert page.locator("img").count() == 0
-                page.locator("#clear").click()
-                assert page.locator("#output").input_value() == ""
-                assert "Paste one item per line" in page.locator("#status").inner_text()
-                page.locator("#sample").click()
-                assert page.locator("#output").input_value() == "Halifax\nLangley\nVancouver"
-                page.screenshot(path=str(screenshots / "desktop.png"), full_page=True)
-                page.set_viewport_size({"width": 390, "height": 844})
-                page.goto(f"http://127.0.0.1:{server.server_port}/example-tool/")
-                assert page.locator("#input").bounding_box()["y"] < 844
-                assert page.locator("#output").input_value() == "Halifax\nLangley\nVancouver"
-                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-                page.screenshot(path=str(screenshots / "mobile.png"), full_page=True)
-                page.goto(f"http://127.0.0.1:{server.server_port}/preset-fixture/dist/remove-duplicate-cities/")
-                assert page.locator("#output").input_value() == "Vancouver\nHalifax\nCharlottetown"
-                page.locator("#input").fill("Surrey\nSurrey\nOttawa")
-                assert page.locator("#output").input_value() == "Surrey\nOttawa"
-                page.get_by_role("button", name="Restore example").click()
-                assert page.locator("#output").input_value() == "Vancouver\nHalifax\nCharlottetown"
-                page.goto(f"http://127.0.0.1:{server.server_port}/example-tool/")
-                for mode in ("light", "dark"):
-                    page.emulate_media(color_scheme=mode)
-                    for theme in ("forest", "clay", "orchid", "lagoon", "cobalt"):
-                        ratios = page.evaluate("""theme => {
-                          document.documentElement.dataset.theme = theme;
-                          function luminance(rgb) {
-                            const values = rgb.match(/[0-9]+/g).slice(0,3).map(n => n/255)
-                              .map(c => c <= .04045 ? c/12.92 : ((c+.055)/1.055)**2.4);
-                            return .2126*values[0]+.7152*values[1]+.0722*values[2];
-                          }
-                          return [['body','body'],['#status','section'],['#input','#input'],['#sample','#sample']]
-                            .map(([fg,bg]) => {
-                              const a=luminance(getComputedStyle(document.querySelector(fg)).color);
-                              const b=luminance(getComputedStyle(document.querySelector(bg)).backgroundColor);
-                              return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
-                            });
-                        }""", theme)
-                        assert min(ratios) >= 4.5, (theme, mode, ratios)
+                cfg = json.loads((ROOT/"dist/config.json").read_text())
+                def intercept(route):
+                    queries.append(route.request.url)
+                    prop = next(x['properties'] for x in cfg['samples'] if x['properties']['msc_id-value']=='8202240')
+                    if '8202240' in route.request.url:
+                        route.fulfill(json={'features':[{'properties':prop}]},headers={'Access-Control-Allow-Origin':'*'})
+                    else:
+                        route.fulfill(json={'features':[]},headers={'Access-Control-Allow-Origin':'*'})
+                page.route('https://api.weather.gc.ca/**',intercept)
+                url=f"http://127.0.0.1:{server.server_port}/stationkit/"
+                page.goto(url)
+                page.set_default_timeout(7000)
+                page.wait_for_selector('#download:enabled')
+                assert '4.3C' in page.locator('#readout').inner_text() and not queries
+                page.screenshot(path=str(screenshots/"desktop.png"),full_page=True)
+                page.locator('#search').fill('Halifax')
+                page.locator('#station').select_option('8202240')
+                page.locator('#label').fill('my screen')
+                page.locator('#unit').select_option('F')
+                page.locator('#poll').select_option('60')
+                page.locator('#age').check()
+                assert 'STALE' in page.locator('#readout').inner_text() and not queries
+                page.locator('#refresh').click()
+                page.get_by_text("Latest report",exact=True).wait_for()
+                assert len(queries)==1 and '8202240' in queries[0] and 'screen' not in queries[0]
+                assert '40.1F' in page.locator('#readout').inner_text()
+                with page.expect_download() as download:
+                    page.locator('#download').click()
+                result=download.value
+                assert result.suggested_filename=='station.py'
+                script=result.path().read_text()
+                assert 'MY SCREEN' in script and '3600, 7200' in script and '8202240' in script
+                output=subprocess.check_output([sys.executable,str(result.path()),'--demo','--console'],text=True)
+                assert '54.5F' in output and '64%' in output
+                page.locator('#search').fill('!<<<script>bad</script>')
+                assert page.locator('#download').is_disabled()
+                page.locator('#search').fill('123AB90')
+                page.locator('#refresh').click()
+                page.locator('#feedback[data-error="true"]').wait_for()
+                assert 'Demo values' in page.locator('#kind').text_content()
+                for width in [820,390,320]:
+                    page.set_viewport_size({'width':width, 'height':844})
+                    page.get_by_role('button',name='Vancouver Harbour').click()
+                    page.locator('#board').select_option('esp')
+                    page.locator('#hero').select_option('rh')
+                    page.locator('#address').select_option('0x3D')
+                    assert '95%' in page.locator('#readout').inner_text()
+                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
+                    if width==390:
+                        page.screenshot(path=str(screenshots/"mobile.png"),full_page=True)
+                with page.expect_download() as download:
+                    page.locator('#download').click()
+                result=download.value
+                assert result.suggested_filename=='station.ino'
+                sketch=result.path().read_text()
+                assert '1108446' in sketch and '0x3D' in sketch and 'esp_crt_bundle_attach' in sketch
                 assert not errors, errors
                 browser.close()
-            print("Browser checks passed: project subpath, sample, clear, safe text and mobile layout")
         finally:
             server.shutdown()
 
 
-if __name__ == "__main__":
+if __name__=='__main__':
     main()

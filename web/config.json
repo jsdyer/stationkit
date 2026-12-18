@@ -1,0 +1,53 @@
+{
+  "defaultId": "8204708",
+  "intervals": [
+    15,
+    30,
+    60
+  ],
+  "staleMinutes": 120,
+  "samples": [
+    {
+      "checked": "2026-12-18T03:59:06.001383Z",
+      "report": "2026-12-18-0300-CASB-AUTO-swob.xml",
+      "properties": {
+        "msc_id-value": "8204708",
+        "stn_nam-value": "SABLE ISLAND",
+        "date_tm-value": "2026-12-18T03:00:00.000Z",
+        "air_temp": 4.3,
+        "air_temp-uom": "°C",
+        "rel_hum": 76,
+        "rel_hum-uom": "%",
+        "data_pvdr-value": "MSC"
+      }
+    },
+    {
+      "checked": "2026-12-18T03:59:06.127248Z",
+      "report": "2026-12-18-0300-CWHC-AUTO-swob.xml",
+      "properties": {
+        "msc_id-value": "1108446",
+        "stn_nam-value": "VANCOUVER HARBOUR CS",
+        "date_tm-value": "2026-12-18T03:00:00.000Z",
+        "air_temp": 8.6,
+        "air_temp-uom": "°C",
+        "rel_hum": 95,
+        "rel_hum-uom": "%",
+        "data_pvdr-value": "MSC"
+      }
+    },
+    {
+      "checked": "2026-12-18T03:59:06.255460Z",
+      "report": "2026-12-18-0330-CAHD-AUTO-swob.xml",
+      "properties": {
+        "msc_id-value": "8202240",
+        "stn_nam-value": "HALIFAX DOCKYARD",
+        "date_tm-value": "2026-12-18T03:30:00.000Z",
+        "air_temp": 4.5,
+        "air_temp-uom": "°C",
+        "rel_hum": 83,
+        "rel_hum-uom": "%",
+        "data_pvdr-value": "DND"
+      }
+    }
+  ]
+}

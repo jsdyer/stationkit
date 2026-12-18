@@ -1,16 +1,34 @@
 {
-  "id": "coolcode-tool-template",
-  "title": "CoolCode Tool Starter",
-  "description": "A browser-only example that trims lines and removes exact duplicates.",
-  "category": "security",
-  "tags": ["text", "lines", "duplicates"],
-  "icon": "scan-search",
-  "url": "/coolcode-tool-template/",
-  "source": "https://github.com/jsdyer/coolcode-tool-template",
+  "id": "stationkit",
+  "title": "Station Kit",
+  "description": "Pick a Canadian weather station, preview a 128 × 64 OLED, then download code for a Raspberry Pi or an ESP32.",
+  "category": "projects",
+  "tags": [
+    "ECCC",
+    "GeoMet",
+    "Canada",
+    "SWOB",
+    "weather station",
+    "OLED",
+    "SSD1306",
+    "Raspberry Pi",
+    "ESP32",
+    "Arduino",
+    "I2C",
+    "Python",
+    "Halifax",
+    "Vancouver",
+    "humidity",
+    "temperature",
+    "electronics"
+  ],
+  "icon": "cpu",
+  "url": "/stationkit/",
+  "source": "https://github.com/jsdyer/stationkit",
   "hosting": "project",
   "access": "browser",
   "data_info": {
-    "mode": "local",
-    "detail": "The browser reads the text you paste and compares its lines."
+    "mode": "mixed",
+    "detail": "Use a saved station directory and sample readings or request a fresh observation from Environment and Climate Change Canada’s GeoMet service."
   }
 }
